@@ -1,0 +1,177 @@
+itle ? `<div class="ns-w-csub">${escapeHtml(o.subtitle)}</div>` : ""}${o.meta ? `<div class="ns-w-cmeta">${escapeHtml(o.meta)}</div>` : ""}</button>`).join("") + `</div>`;
+    card.innerHTML = trustedHtml(html);
+    card.querySelectorAll(".ns-w-choice").forEach((b) => b.addEventListener("click", () => {
+      const o = (spec.options || [])[+b.dataset.idx];
+      submit(`${spec.choosePrefix || "I'll go with"}: ${o.title || o.value}`, { value: o.value ?? o.title });
+    }));
+  } else if (kind === "info") {
+    html += `<div class="ns-w-fields">` + Object.entries(spec.fields || {}).map(([k, v]) =>
+      `<div class="ns-w-field"><span class="ns-w-fk">${escapeHtml(k)}</span><span class="ns-w-fv">${escapeHtml(String(v))}</span></div>`).join("") + `</div>`;
+    card.innerHTML = trustedHtml(html);
+  } else { // form
+    const props = (spec.schema && spec.schema.properties) || {};
+    const required = (spec.schema && spec.schema.required) || [];
+    const entries = Object.entries(props);
+    html += `<form class="ns-w-form">` + entries.map(([key, f], i) => renderField("f" + i, key, f, required.includes(key))).join("") +
+      `<div class="ns-w-actions"><button type="submit" class="ns-w-btn">${escapeHtml(spec.submitLabel || "Submit")}</button></div></form>`;
+    card.innerHTML = trustedHtml(html);
+    entries.forEach(([key, field], i) => {
+      const control = card.querySelector(`[data-field="f${i}"]`) || card.querySelector(`input[name="f${i}"]`);
+      if (!control) return;
+      control.id = `${turnId || "welcome"}-${spec.id || "welcome"}-f${i}`;
+      const label = control.closest(".ns-w-row")?.querySelector(".ns-w-label");
+      if (label?.tagName === "LABEL") label.htmlFor = control.id;
+      const description = control.closest(".ns-w-row")?.querySelector(".ns-w-fdesc");
+      if (description) {
+        description.id = `${control.id}-description`;
+        control.setAttribute("aria-describedby", description.id);
+      }
+      if (required.includes(key) && field.type !== "boolean" && field.type !== "array") control.required = true;
+      if (field.type === "number") control.step = "any";
+      if (field.type === "integer") control.step = "1";
+      if (field.default !== undefined) {
+        if (field.type === "boolean") control.checked = field.default === true;
+        else if (field["x-ui"]?.widget === "radio") {
+          card.querySelectorAll(`input[name="f${i}"]`).forEach((el) => { el.checked = el.value === String(field.default); });
+        } else if (field.type !== "array") control.value = String(field.default);
+      }
+    });
+    card.querySelector("form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const vals = collectForm(card, entries);
+      const summary = (spec.title ? `${spec.title} — ` : "") +
+        Object.entries(vals).filter(([, v]) => v !== "" && v != null && !(Array.isArray(v) && v.length === 0))
+          .map(([k, v]) => `${props[k]?.title || k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("; ");
+      submit(summary || "(submitted)", { values: vals });
+    });
+  }
+  container.appendChild(card);
+  container.scrollTop = container.scrollHeight;
+  return card;
+}
+
+// Render the network as a hierarchy of boxes joined by elbow connectors: the
+// front-man is the root, each agent's `tools` nest beneath it (sub-agents recurse;
+// MCP/remote/coded tools are typed leaf boxes). A shared sub-agent is expanded once;
+// later references show as "↩ name" (also breaks cycles). The active agent/origin
+// box glows + its dot pulses.
+function renderNodes(el, net, activeAgents, activeOrigins = new Set()) {
+  if (!net) return;
+  const tools = net.config.tools || [];
+  const specByName = new Map(tools.filter((a) => a && a.name).map((a) => [a.name, a]));
+  const isAgent = (n) => { const s = specByName.get(n); return !!(s && s.instructions && !s.class && !s.toolbox); };
+  const hostOfRef = (ref) => { try { return new URL(ref).host; } catch { return String(ref); } };
+  const front = net.findFrontMan();
+  const rendered = new Set();
+
+  function box(cls, icon, label, { active = false, dot = false, title = "" } = {}) {
+    return `<div class="ns-tbox ${cls}${active ? " active" : ""}"${title ? ` title="${escapeHtml(title)}"` : ""}>` +
+      `${icon ? `<span class="ns-ticon">${escapeHtml(icon)}</span>` : ""}<span>${escapeHtml(label)}</span>` +
+      `${dot ? '<span class="ns-tdot"></span>' : ""}</div>`;
+  }
+
+  function node(name) {
+    const spec = specByName.get(name);
+    rendered.add(name);
+    const kids = [];
+    for (const ref of spec?.tools || []) {
+      let kind = "missing";
+      try { kind = net.classifyTool(ref).kind; } catch {}
+      if (kind === "agent" && isAgent(ref)) {
+        kids.push(`<li>${rendered.has(ref) ? box("leaf", "↩", ref, { title: "defined above" }) : node(ref)}</li>`);
+      } else if (kind === "mcp") {
+        const h = hostOfRef(ref); kids.push(`<li>${box("leaf", "🌐", h, { active: activeOrigins.has(h) })}</li>`);
+      } else if (kind === "remote") {
+        const h = hostOfRef(ref); kids.push(`<li>${box("leaf", "🏢", h, { active: activeOrigins.has(h) })}</li>`);
+      } else if (kind === "link") {
+        kids.push(`<li>${box("leaf", "🔗", ref, { title: "pending agent-network link" })}</li>`);
+      } else if (kind === "coded" || kind === "toolbox") {
+        kids.push(`<li>${box("leaf", "⚙", typeof ref === "string" ? ref : (ref.url || "tool"))}</li>`);
+      }
+    }
+    const self = box("agent" + (name === front ? " root" : ""), "", name,
+      { active: activeAgents.has(name), dot: true, title: spec?.function?.description || "" });
+    return self + (kids.length ? `<ul class="ns-tchildren">${kids.join("")}</ul>` : "");
+  }
+
+  const top = [];
+  if (front) top.push(`<li>${node(front)}</li>`);
+  for (const n of specByName.keys()) if (isAgent(n) && !rendered.has(n)) top.push(`<li>${node(n)}</li>`);  // orphans
+  el.innerHTML = trustedHtml(`<ul class="ns-tree">${top.join("")}</ul>`);
+}
+
+function rowLabel(ev) {
+  const tag = ev.kind === "model_call" && ev.mock ? "MOCK" : KIND_TAG[ev.kind] || ev.kind.toUpperCase();
+  let detail = "";
+  switch (ev.kind) {
+    case "run": detail = escapeHtml(ev.input || ""); break;
+    case "agent": detail = `${escapeHtml(ev.agent)} <span class="ns-meta">@ ${escapeHtml(ev.origin || "")}</span>`; break;
+    case "model_call": {
+      const via = ev.routerHost ? ` via ${escapeHtml(ev.routerHost)}` : "";
+      const flag = ev.mock ? ' <span style="color:#b45309;font-weight:700">[MOCK — not a real LLM]</span>' : "";
+      detail = `${escapeHtml(ev.model || "")}${flag} <span class="ns-meta">${via} · key: ${escapeHtml(ev.keySource || "")}</span>`;
+      break;
+    }
+    case "tool_call": detail = `${escapeHtml(ev.tool || "")} <span class="ns-meta">(${escapeHtml(ev.toolKind || "")})</span>`; break;
+    case "rest_call": detail = `${escapeHtml(ev.method || "GET")} ${escapeHtml(ev.url || "")}`; break;
+    case "remote_fetch": detail = `${escapeHtml(ev.brand || ev.network || ev.peerOrigin || "")} <span class="ns-meta">${escapeHtml(ev.peerOrigin || ev.url || "")}</span>`; break;
+    case "remote_call": detail = `${escapeHtml(ev.brand || ev.network || ev.peerOrigin || "")} <span class="ns-meta">@ ${escapeHtml(ev.peerOrigin || "")} · via ${escapeHtml(ev.method || "")}</span>`; break;
+    case "mcp_call": detail = `${escapeHtml(ev.method || "")} <span class="ns-meta">@ ${escapeHtml(ev.peerOrigin || "")}</span>`; break;
+    case "tool_result": detail = `${escapeHtml(ev.tool || "")} <span class="ns-meta">${escapeHtml((ev.preview || "").slice(0, 80))}</span>`; break;
+    case "presentation_proposal": detail = `${escapeHtml(ev.agent || "")} <span class="ns-meta">${Number(ev.presentation?.components?.length) || 0} components</span>`; break;
+    default: detail = "";
+  }
+  return `<span class="ns-tag">${escapeHtml(tag)}</span>${detail}`;
+}
+
+function detailJson(ev) {
+  const keep = {};
+  for (const k of ["fetchedUrls", "requestPayload", "args", "result", "presentation", "issues", "invocation", "headers", "toolNames", "usage", "responsePreview", "preview", "errors", "warnings", "peers", "error", "httpStatus", "url", "method", "endpoint", "routerHost", "mock"]) {
+    if (ev[k] !== undefined) keep[k] = ev[k];
+  }
+  return Object.keys(keep).length ? JSON.stringify(keep, null, 2) : "";
+}
+
+function addRow(rows, ev, marker) {
+  const div = document.createElement("div");
+  div.className = `ns-row k-${ev.kind}` + (ev.status === "error" ? " status-error" : "");
+  if (ev.id) div.dataset.id = ev.id;
+  const json = detailJson(ev);
+  div.innerHTML = trustedHtml(`<div class="ns-line">${rowLabel(ev)}</div>` + (json ? `<pre style="display:none">${escapeHtml(json)}</pre>` : ""));
+  if (json) {
+    div.addEventListener("click", () => {
+      const pre = div.querySelector("pre");
+      pre.style.display = pre.style.display === "none" ? "block" : "none";
+    });
+  }
+  rows.appendChild(div);
+}
+
+function updateRow(rows, ev) {
+  const existing = ev.id ? rows.querySelector(`[data-id="${ev.id}"]`) : null;
+  if (!existing) {
+    addRow(rows, ev, "✓");
+    return;
+  }
+  if (ev.status === "error") existing.classList.add("status-error");
+  const ms = ev.durationMs != null ? ` <span class="ns-meta">· ${Math.round(ev.durationMs)}ms</span>` : "";
+  const err = ev.error ? ` <span class="ns-meta" style="color:#dc2626">· ${escapeHtml(ev.error)}</span>` : "";
+  existing.querySelector(".ns-line").innerHTML = trustedHtml(rowLabel(ev) + ms + err);
+  const json = detailJson(ev);
+  if (json) {
+    let pre = existing.querySelector("pre");
+    if (!pre) {
+      pre = document.createElement("pre");
+      pre.style.display = "none";
+      existing.appendChild(pre);
+      existing.addEventListener("click", () => {
+        pre.style.display = pre.style.display === "none" ? "block" : "none";
+      });
+    }
+    pre.textContent = json;
+  }
+}
+
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
