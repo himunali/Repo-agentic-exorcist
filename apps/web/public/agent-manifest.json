@@ -1,0 +1,80 @@
+{
+  "actions": {
+    "agentTools": [
+      "get_report",
+      "list_ghosts",
+      "explain_ghost",
+      "get_patch"
+    ],
+    "bridge": "./bridge/action-bridge.html",
+    "module": "./site-actions.js",
+    "version": 1
+  },
+  "agent_mcp": {
+    "available": false,
+    "front_man": "exorcist_assistant",
+    "network": "repo-exorcist",
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "allowed_peers": [],
+  "brand": "Repo Exorcist Assistant",
+  "deployment": {
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "mode": "static",
+    "public_mcp_facade": false,
+    "self_contained_runtime": true
+  },
+  "linking": {
+    "exports": [
+      {
+        "aliases": [
+          "repo-exorcist",
+          "exorcist_assistant"
+        ],
+        "front_man": "exorcist_assistant",
+        "network": "repo-exorcist",
+        "url": "repo-exorcist"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    },
+    "protocol": "nsdeploy-link/v1"
+  },
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "byok_router": "https://api.otari.ai/api/v1",
+    "mock": false
+  },
+  "networks": [
+    {
+      "description": "Ask about the hauntedness report for the repository loaded in the dashboard: its score, its ghosts, what each ghost is, and the exorcism patch. The visitor can load a local repo path or a public GitHub repo URL into the dashboard; the assistant then discusses that loaded report.",
+      "front_man": "exorcist_assistant",
+      "hocon": "./repo-exorcist.network.json",
+      "name": "repo-exorcist",
+      "sample_queries": [
+        "What is the hauntedness score of the repo currently loaded in the dashboard?",
+        "List the high-severity ghosts in the current report.",
+        "Explain the ghost dead-code-0 — what is it and where is it?",
+        "Show me the exorcism patch for the current report.",
+        "Open a pull request with the exorcism patch.",
+        "I just pasted https://github.com/himunali/repo-exorcist into the Analyze form — what is its hauntedness score?"
+      ],
+      "tags": [
+        "agentified-website"
+      ]
+    }
+  ],
+  "peer_policy": {
+    "deny_origins": [],
+    "mode": "closed",
+    "note": "Local agents and page-local actions only."
+  },
+  "theme": {
+    "primary": "#92400e"
+  }
+}

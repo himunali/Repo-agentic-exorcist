@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "repo-exorcist"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

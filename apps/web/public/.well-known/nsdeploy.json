@@ -1,0 +1,18 @@
+{
+  "exports": [
+    {
+      "aliases": [
+        "repo-exorcist",
+        "exorcist_assistant"
+      ],
+      "front_man": "exorcist_assistant",
+      "network": "repo-exorcist",
+      "url": "repo-exorcist"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  },
+  "protocol": "nsdeploy-link/v1"
+}
