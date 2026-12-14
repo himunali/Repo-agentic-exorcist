@@ -54,18 +54,39 @@ bring-your-own-key, so your key never leaves your browser."
 "Repo Exorcist, live at repo-exorcist-agentic.vercel.app. Thanks for
 watching."
 
-## Fact check (all verified 6 Dec 2026)
+## Fact check (verified 6 Dec 2026; re-verified live 12 Dec 2026 ~17:16 WIB)
 
 - Fixture report: score 36/100, 12 ghosts (4 dead code / 3 zombie deps /
-  3 haunted TODOs / 2 ghost files) — verified live 6 Dec 12:14 WIB.
-- `himunali/repo-exorcist` via GitHub URL: score 31/100, 84 ghosts —
-  verified live 6 Dec (2.3 s on retry).
+  3 haunted TODOs / 2 ghost files) — verified live 6 Dec 12:14 WIB and
+  again 12 Dec 2026 (4 files / 48 LOC).
+- `himunali/repo-exorcist` via GitHub URL: score 31/100, 84 ghosts
+  (67 dead code / 8 zombie deps / 5 haunted TODOs / 4 ghost files,
+  43 files / 5,510 LOC) — verified live 6 Dec (2.3 s on retry) and
+  again 12 Dec 2026 (~3 s). Script numbers above are unchanged and safe
+  to record as-is.
+- Oversized repos are refused cleanly: `facebook/react` returns
+  "Repo has more than 5000 files — refusing the repo" in ~3 s
+  (12 Dec 2026). Do not demo an oversized repo on camera.
+- `maxDuration` 60 confirmed 12 Dec 2026: `vuejs/core` completed in
+  ~16 s (57/100, 841 ghosts) — past the 10 s default, so the 60 s
+  config is effective. The script's own-repo analyze takes ~3 s, well
+  inside the video timing.
+- Symlink defect found 12 Dec 2026, **fixed and live-verified
+  14 Dec 2026**: `facebook/jest` now analyzes end to end (69/100,
+  1,170 ghosts, 2,265 files, patch built). Still do not demo jest on
+  camera — large repos take ~20 s; keep the scripted
+  `himunali/repo-exorcist` analyze (~3 s).
 - Assistant: 4 read-only site actions (`website_get_report`,
   `website_list_ghosts`, `website_explain_ghost`, `website_get_patch`);
   grounding rules say "I don't know" rather than guess.
 - BYOK: default Otari `alibaba/qwen3.8-flash`, or OpenRouter; key stays
   in the visitor's browser, never sent to the server.
 - Agent files public with `Access-Control-Allow-Origin: *`, verified live.
-- Honest limit, do NOT demo on camera: reports loaded from a GitHub URL
-  cannot download a patch or open a PR (needs a local repo path) — the
-  script above does not claim otherwise.
+- Patch download from GitHub-loaded reports **works** (fixed and
+  live-verified 14 Dec 2026: `himunali/repo-exorcist` report carries a
+  ~55 KB patchDiff). Script upgrade at [0:25–0:45]: after the ghost
+  scroll, click **Download patch** on the GitHub-loaded report and show
+  `exorcism.patch` downloading. Line: "And I can download the exorcism
+  patch — a real unified diff of the safe removals — straight from this
+  GitHub report." Adds ~8 s; still under 2 min. Opening a PR still
+  needs a local repo path — do not demo PR on camera.

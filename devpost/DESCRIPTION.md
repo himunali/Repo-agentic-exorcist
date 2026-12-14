@@ -79,9 +79,9 @@ number on the page comes from the real engine running on the loaded repo.
 
 ## Honest limits
 
-- Reports loaded from a GitHub URL **cannot** download a patch or open a
-  PR — those need a local repo path, and the page refuses with a clear
-  error. Clone the repo locally for those.
+- Reports loaded from a GitHub URL can download the exorcism patch
+  (the diff is built server-side during analysis). Opening a PR still
+  needs a local repo path — clone the repo locally for that.
 - The assistant only discusses the report already loaded in the dashboard.
   Asking about another repo gets a plain refusal and a pointer to the
   Analyze form.
