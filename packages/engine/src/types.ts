@@ -23,4 +23,11 @@ export interface Report {
   loc: number;
   ghosts: Ghost[];
   counts: Record<GhostType, number>;
+  /**
+   * Prebuilt exorcism patch (unified diff) for reports analyzed from a
+   * GitHub URL, built while the extracted temp dir still existed.
+   * Empty string when there is nothing safe to patch. Absent for
+   * local/fixture reports, whose patch is fetched from /api/patch.
+   */
+  patchDiff?: string;
 }

@@ -37,6 +37,8 @@ export interface Report {
   loc: number;
   ghosts: Ghost[];
   counts: Record<GhostType, number>;
+  /** Prebuilt patch diff for GitHub-URL reports ('' = nothing safe). */
+  patchDiff?: string;
 }
 
 export interface PageSnapshot {
@@ -291,6 +293,17 @@ class Page {
     if (!this.report) return { ok: false, reason: NO_REPORT };
     if (this.patch && this.patch.repo === this.report.repo) {
       return { ok: true, patch: this.patch.diff, bytes: this.patch.diff.length, repo: this.report.repo };
+    }
+    // GitHub-URL reports carry a prebuilt patchDiff: /api/patch needs a
+    // local repo path, which a GitHub report does not have (its repo is
+    // the canonical GitHub URL), so never POST for those.
+    if (typeof this.report.patchDiff === 'string') {
+      if (!this.report.patchDiff) {
+        return { ok: false, reason: 'Nothing in this report is safe to patch automatically.' };
+      }
+      this.patch = { repo: this.report.repo, diff: this.report.patchDiff };
+      this.emit();
+      return { ok: true, patch: this.report.patchDiff, bytes: this.report.patchDiff.length, repo: this.report.repo };
     }
     try {
       const res = await fetch('/api/patch', {

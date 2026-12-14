@@ -22,6 +22,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { analyze } from './analyze.js';
+import { buildPatch } from './patch.js';
 import type { Report } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -407,7 +408,12 @@ function parseTar(buf: Buffer, limits: GithubLimits): TarEntry[] {
         400,
       );
     }
-    if ((typeflag === '1' || typeflag === '2') && (!linkname || linkname.startsWith('/') || hasDotDotSegment(linkname))) {
+    // Link targets: pass 1 refuses only empty or absolute targets. A
+    // relative target with ".." segments (e.g. "../package/index.js") is
+    // fine as long as it resolves inside the extraction root — pass 2's
+    // containment check in extractEntries is the single authority for
+    // that, for both symlinks and hard links.
+    if ((typeflag === '1' || typeflag === '2') && (!linkname || linkname.startsWith('/'))) {
       throw new GithubRepoError(
         `Tarball contains an unsafe link target "${linkname}" for "${name}" — refusing the repo`,
         400,
@@ -595,7 +601,17 @@ export async function analyzeGithubRepo(
     const entries = parseTar(tar, limits);
     const repoRoot = await extractEntries(entries, tmpRoot);
     const report = await analyze({ repoRoot });
-    return { ...report, repo: canonicalGithubUrl(parsed.owner, parsed.repo, usedRef) };
+    // Build the exorcism patch now, while the extracted files still
+    // exist: after this function returns the temp dir is gone and
+    // /api/patch (which needs a local repo path) cannot rebuild it.
+    // A patch failure must not sink the analysis itself.
+    let patchDiff = '';
+    try {
+      patchDiff = buildPatch(report, repoRoot).diff;
+    } catch {
+      patchDiff = '';
+    }
+    return { ...report, repo: canonicalGithubUrl(parsed.owner, parsed.repo, usedRef), patchDiff };
   } finally {
     await fsp.rm(tmpRoot, { recursive: true, force: true });
   }

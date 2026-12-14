@@ -259,6 +259,19 @@ function isEffectivelyEmpty(content: string): boolean {
 // ---------------------------------------------------------------------------
 
 /**
+ * Emit one diff body line. A source line without a trailing newline
+ * (only possible as a file's final line) must be followed by the
+ * `\ No newline at end of file` marker — otherwise the next diff
+ * header glues onto the same line and git-apply rejects the patch
+ * ("patch fragment without header").
+ */
+function emitDiffLine(prefix: string, line: string): string {
+  return line.endsWith('\n')
+    ? `${prefix}${line}`
+    : `${prefix}${line}\n\\ No newline at end of file\n`;
+}
+
+/**
  * Build a unified diff header + hunks for a file edit (old → new content).
  * Uses git-style `a/` and `b/` prefixes.
  */
@@ -287,7 +300,7 @@ function buildFileDeletionDiff(relPath: string, oldContent: string): string {
     `+++ /dev/null\n`;
 
   const hunkHeader = `@@ -1,${oldLines.length} +0,0 @@\n`;
-  const body = oldLines.map(l => `-${l}`).join('');
+  const body = oldLines.map(l => emitDiffLine('-', l)).join('');
   return header + hunkHeader + body;
 }
 
@@ -325,20 +338,32 @@ function computeHunks(oldLines: string[], newLines: string[]): string[] {
   const lcs = longestCommonSubsequence(oldLines, newLines);
   const edits = buildEdits(oldLines, newLines, lcs);
 
-  // Group edits into hunks with 3 lines of context.
+  // Group edits into hunks with 3 lines of context. Two changes belong
+  // to the same hunk when the unchanged gap between them is at most
+  // 2*CONTEXT lines; otherwise they form separate, non-overlapping
+  // hunks (overlapping hunks are invalid unified diff and git-apply
+  // rejects them).
   const CONTEXT = 3;
   const hunks: Hunk[] = [];
-  let i = 0;
 
-  while (i < edits.length) {
-    if (edits[i]!.kind === 'eq') { i++; continue; }
+  const changeIdx: number[] = [];
+  edits.forEach((e, idx) => { if (e.kind !== 'eq') changeIdx.push(idx); });
 
-    // Find the extent of this change cluster.
-    let start = Math.max(0, i - CONTEXT);
-    let j = i;
-    while (j < edits.length && (edits[j]!.kind !== 'eq' || j - i < CONTEXT * 2)) j++;
-    const end = Math.min(edits.length, j + CONTEXT);
+  let c = 0;
+  while (c < changeIdx.length) {
+    const first = changeIdx[c]!;
+    let last = first;
+    while (
+      c + 1 < changeIdx.length &&
+      changeIdx[c + 1]! - last - 1 <= CONTEXT * 2
+    ) {
+      c++;
+      last = changeIdx[c]!;
+    }
+    c++;
 
+    const start = Math.max(0, first - CONTEXT);
+    const end = Math.min(edits.length, last + CONTEXT + 1);
     const hunkEdits = edits.slice(start, end);
     const oldStart = hunkEdits.find(e => e.kind !== 'ins')?.oldIdx ?? 1;
     const newStart = hunkEdits.find(e => e.kind !== 'del')?.newIdx ?? 1;
@@ -347,13 +372,12 @@ function computeHunks(oldLines: string[], newLines: string[]): string[] {
 
     const lines: string[] = [];
     for (const edit of hunkEdits) {
-      if (edit.kind === 'eq')  lines.push(` ${edit.line}`);
-      if (edit.kind === 'del') lines.push(`-${edit.line}`);
-      if (edit.kind === 'ins') lines.push(`+${edit.line}`);
+      if (edit.kind === 'eq')  lines.push(emitDiffLine(' ', edit.line));
+      if (edit.kind === 'del') lines.push(emitDiffLine('-', edit.line));
+      if (edit.kind === 'ins') lines.push(emitDiffLine('+', edit.line));
     }
 
     hunks.push({ oldStart, oldCount, newStart, newCount, lines });
-    i = end;
   }
 
   return hunks.map(h =>

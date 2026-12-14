@@ -350,7 +350,8 @@ export default function App() {
             <button
               className="btn btn-ghost"
               onClick={() => void downloadPatch()}
-              disabled={downloading}
+              disabled={downloading || report?.patchDiff === ''}
+              title={report?.patchDiff === '' ? 'Nothing in this report is safe to patch automatically' : undefined}
             >
               {downloading ? 'Building…' : '⬇️ Download patch'}
             </button>

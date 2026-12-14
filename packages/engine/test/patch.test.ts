@@ -261,3 +261,117 @@ describe('re-analysis after patch — zombie-dep ghosts remain', () => {
     expect(express).toBeDefined();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Hunk grouping — changes separated by a short unchanged gap
+// ---------------------------------------------------------------------------
+
+describe('buildPatch — hunk grouping with a short unchanged gap', () => {
+  it('produces a git-apply-clean diff when two removals sit 4 lines apart', async () => {
+    // Regression: the old hunk grouper emitted overlapping hunks when
+    // two changes were separated by 4–6 unchanged lines, and
+    // git-apply rejected the patch (seen on todos.ts in the dogfood
+    // repo). The diff must now apply cleanly.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-exorcist-hunk-test-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'src'));
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ name: 'hunk-test', version: '1.0.0' }),
+      );
+      fs.writeFileSync(
+        path.join(dir, 'src', 'lib.ts'),
+        [
+          'export function keep1() { return 1; }',
+          'export function deadA() { return 2; }',
+          'export const mid1 = 1;',
+          'export const mid2 = 2;',
+          'export const mid3 = 3;',
+          'export const mid4 = 4;',
+          'export function deadB() { return 3; }',
+          'export function keep2() { return 4; }',
+          '',
+        ].join('\n'),
+      );
+      fs.writeFileSync(
+        path.join(dir, 'src', 'index.ts'),
+        "import { keep1, keep2, mid1, mid2, mid3, mid4 } from './lib.js';\n" +
+          'console.log(keep1(), keep2(), mid1, mid2, mid3, mid4);\n',
+      );
+
+      const r = await analyze({ repoRoot: dir });
+      const p = buildPatch(r, dir);
+      expect(p.diff).toContain('deadA');
+      expect(p.diff).toContain('deadB');
+
+      // Hunks for the same file must not overlap in the old file.
+      const headers = [...p.diff.matchAll(/@@ -(\d+),(\d+) \+/g)].map((m) => ({
+        start: Number(m[1]),
+        count: Number(m[2]),
+      }));
+      for (let i = 1; i < headers.length; i++) {
+        expect(headers[i]!.start).toBeGreaterThanOrEqual(
+          headers[i - 1]!.start + headers[i - 1]!.count,
+        );
+      }
+
+      const patchFile = path.join(dir, 'exorcism.patch');
+      fs.writeFileSync(patchFile, p.diff);
+      execSync(`git apply --check ${JSON.stringify(patchFile)}`, { cwd: dir });
+      execSync(`git apply ${JSON.stringify(patchFile)}`, { cwd: dir });
+      const patched = fs.readFileSync(path.join(dir, 'src', 'lib.ts'), 'utf8');
+      expect(patched).not.toContain('deadA');
+      expect(patched).not.toContain('deadB');
+      expect(patched).toContain('keep1');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('marks files without a trailing newline so the next header is not glued on', async () => {
+    // Regression: a deleted file whose last line has no trailing
+    // newline glued the next file's `--- a/` header onto that line,
+    // and git-apply rejected the patch ("patch fragment without
+    // header", seen on facebook/jest).
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-exorcist-nonl-test-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'src'));
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ name: 'nonl-test', version: '1.0.0' }),
+      );
+      fs.writeFileSync(
+        path.join(dir, 'src', 'index.ts'),
+        "import { keep } from './lib.js';\nconsole.log(keep());\n",
+      );
+      fs.writeFileSync(
+        path.join(dir, 'src', 'lib.ts'),
+        'export function keep() { return 1; }\n',
+      );
+      // Two orphan files (ghost files). The first has no trailing newline.
+      fs.writeFileSync(
+        path.join(dir, 'src', 'orphan-a.ts'),
+        'export const orphanA = 1;',
+      );
+      fs.writeFileSync(
+        path.join(dir, 'src', 'orphan-b.ts'),
+        'export const orphanB = 2;\n',
+      );
+
+      const r = await analyze({ repoRoot: dir });
+      const p = buildPatch(r, dir);
+      expect(p.fileDeletions).toContain('src/orphan-a.ts');
+      expect(p.fileDeletions).toContain('src/orphan-b.ts');
+      expect(p.diff).toContain('\\ No newline at end of file');
+
+      const patchFile = path.join(dir, 'exorcism.patch');
+      fs.writeFileSync(patchFile, p.diff);
+      execSync(`git apply --check ${JSON.stringify(patchFile)}`, { cwd: dir });
+      execSync(`git apply ${JSON.stringify(patchFile)}`, { cwd: dir });
+      expect(fs.existsSync(path.join(dir, 'src', 'orphan-a.ts'))).toBe(false);
+      expect(fs.existsSync(path.join(dir, 'src', 'orphan-b.ts'))).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

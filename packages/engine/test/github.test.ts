@@ -277,6 +277,59 @@ describe('analyzeGithubRepo', () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 
+  it('accepts an internal relative symlink with ".." segments (jest pattern)', async () => {
+    // Regression: facebook/jest was refused because pass 1 rejected any
+    // link target containing "..", even though the target resolves
+    // inside the repo. Pass 2 containment is the authority now.
+    const tarball = makeTarball([
+      tarEntry('tiny-main/', '', '5'),
+      tarEntry(
+        'tiny-main/package.json',
+        JSON.stringify({ name: 'tiny', version: '1.0.0' }),
+      ),
+      tarEntry('tiny-main/package/index.js', 'export const value = 1;\n'),
+      tarEntry('tiny-main/main.js', "import { value } from './package/index.js';\nconsole.log(value);\n"),
+      tarEntry('tiny-main/e2e/linked/symlink.js', '', '2', '../../package/index.js'),
+    ]);
+    const { fetchImpl } = stubFetch({
+      api: () => json({ default_branch: 'main' }),
+      codeload: () => new Response(tarball, { status: 200 }),
+    });
+    const report = await analyzeGithubRepo('https://github.com/acme/linked', { fetchImpl });
+    expect(report.repo).toBe('https://github.com/acme/linked/tree/main');
+    expect(report.filesAnalyzed).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('attaches a non-empty patchDiff when the repo has safe ghosts', async () => {
+    const { fetchImpl } = stubFetch({
+      api: () => json({ default_branch: 'main' }),
+      codeload: () => new Response(tinyRepoTarball(), { status: 200 }),
+    });
+    const report = await analyzeGithubRepo('https://github.com/acme/tiny', { fetchImpl });
+    // tinyRepoTarball has an unused export → a safe dead-code ghost.
+    expect(typeof report.patchDiff).toBe('string');
+    expect(report.patchDiff!.length).toBeGreaterThan(0);
+    expect(report.patchDiff).toContain('unused');
+  }, 30_000);
+
+  it('attaches an empty patchDiff when nothing is safe to patch', async () => {
+    const tarball = makeTarball([
+      tarEntry('tiny-main/', '', '5'),
+      tarEntry(
+        'tiny-main/package.json',
+        JSON.stringify({ name: 'tiny', version: '1.0.0' }),
+      ),
+      tarEntry('tiny-main/lib.js', 'export function used() { return 1; }\n'),
+      tarEntry('tiny-main/main.js', "import { used } from './lib.js';\nconsole.log(used());\n"),
+    ]);
+    const { fetchImpl } = stubFetch({
+      api: () => json({ default_branch: 'main' }),
+      codeload: () => new Response(tarball, { status: 200 }),
+    });
+    const report = await analyzeGithubRepo('https://github.com/acme/clean', { fetchImpl });
+    expect(report.patchDiff).toBe('');
+  }, 30_000);
+
   it('refuses a tarball that is not valid gzip and cleans up the temp dir', async () => {
     const { fetchImpl } = stubFetch({
       api: () => json({ default_branch: 'main' }),
