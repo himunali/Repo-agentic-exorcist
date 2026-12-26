@@ -23,6 +23,7 @@ import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { analyze } from './analyze.js';
 import { buildPatch } from './patch.js';
+import type { PatchResult } from './patch.js';
 import type { Report } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -562,6 +563,19 @@ export async function analyzeGithubRepo(
   repoUrl: unknown,
   options: AnalyzeGithubOptions = {},
 ): Promise<Report> {
+  return (await analyzeGithubRepoWithPatch(repoUrl, options)).report;
+}
+
+/**
+ * Same as analyzeGithubRepo, but also returns the full PatchResult
+ * (diff, fileEdits, fileDeletions) built while the temp dir exists.
+ * `report.patchDiff` equals `patch.diff`. If patch building fails the
+ * patch is empty.
+ */
+export async function analyzeGithubRepoWithPatch(
+  repoUrl: unknown,
+  options: AnalyzeGithubOptions = {},
+): Promise<{ report: Report; patch: PatchResult }> {
   const parsed = parseGithubRepoUrl(repoUrl);
   if ('error' in parsed) {
     throw new GithubRepoError(parsed.error, parsed.status);
@@ -605,13 +619,20 @@ export async function analyzeGithubRepo(
     // exist: after this function returns the temp dir is gone and
     // /api/patch (which needs a local repo path) cannot rebuild it.
     // A patch failure must not sink the analysis itself.
-    let patchDiff = '';
+    let patch: PatchResult;
     try {
-      patchDiff = buildPatch(report, repoRoot).diff;
+      patch = buildPatch(report, repoRoot);
     } catch {
-      patchDiff = '';
+      patch = { diff: '', fileDeletions: [], fileEdits: new Map() };
     }
-    return { ...report, repo: canonicalGithubUrl(parsed.owner, parsed.repo, usedRef), patchDiff };
+    return {
+      report: {
+        ...report,
+        repo: canonicalGithubUrl(parsed.owner, parsed.repo, usedRef),
+        patchDiff: patch.diff,
+      },
+      patch,
+    };
   } finally {
     await fsp.rm(tmpRoot, { recursive: true, force: true });
   }

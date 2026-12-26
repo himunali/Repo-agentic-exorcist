@@ -2,6 +2,8 @@
  * api/pr.ts — Vercel serverless function: POST /api/pr
  *
  *   { repoPath: string; ownerRepo: string; token: string }
+ *   { repoUrl: string; ownerRepo?: string; token: string }  (GitHub-loaded report;
+ *     repoUrl is authoritative and overrides ownerRepo)
  *     → 200 PrOutcome | 400 { error } | 500 { error }
  *
  * Mirrors the /api/pr route in apps/web/server.ts. The token is used in
@@ -9,7 +11,14 @@
  * logged, or included in any response.
  */
 
-import { analyze, buildPatch, openPr } from '@repo-exorcist/engine';
+import {
+  GithubRepoError,
+  analyze,
+  analyzeGithubRepoWithPatch,
+  buildPatch,
+  openPr,
+  parseGithubRepoUrl,
+} from '@repo-exorcist/engine';
 import { readJsonBody, resolveRepoPath, sendJson } from './_lib.js';
 import type { HandlerReq, HandlerRes } from './_lib.js';
 
@@ -33,6 +42,38 @@ export default async function handler(req: HandlerReq, res: HandlerRes): Promise
     body = await readJsonBody(req);
   } catch {
     sendJson(res, 400, { error: 'Invalid JSON body' });
+    return;
+  }
+
+  const repoUrl = body['repoUrl'];
+  if (typeof repoUrl === 'string' && repoUrl.trim()) {
+    const parsed = parseGithubRepoUrl(repoUrl);
+    if ('error' in parsed) {
+      sendJson(res, parsed.status, { error: parsed.error });
+      return;
+    }
+    const urlToken = body['token'];
+    if (typeof urlToken !== 'string' || !urlToken.trim()) {
+      sendJson(res, 400, { error: 'Missing required field: token' });
+      return;
+    }
+    try {
+      const { patch } = await analyzeGithubRepoWithPatch(repoUrl);
+      const outcome = await openPr({
+        repo: `${parsed.owner}/${parsed.repo}`,
+        patch,
+        token: urlToken.trim(),
+      });
+      sendJson(res, 200, outcome);
+    } catch (err) {
+      if (err instanceof GithubRepoError) {
+        sendJson(res, err.status, { error: err.message });
+        return;
+      }
+      const msg = (err as Error).message ?? String(err);
+      console.error('[/api/pr] PR open failed:', msg);
+      sendJson(res, 500, { error: `PR open failed: ${msg}` });
+    }
     return;
   }
 

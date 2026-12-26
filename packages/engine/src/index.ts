@@ -21,5 +21,5 @@ export type { PrOutcome, OpenPrOptions } from './pr.js';
 export { openPr } from './pr.js';
 export type { AnalyzeOptions } from './analyze.js';
 export { analyze } from './analyze.js';
-export { GITHUB_LIMITS, GithubRepoError, parseGithubRepoUrl, canonicalGithubUrl, analyzeGithubRepo } from './github.js';
+export { GITHUB_LIMITS, GithubRepoError, parseGithubRepoUrl, canonicalGithubUrl, analyzeGithubRepo, analyzeGithubRepoWithPatch } from './github.js';
 export type { GithubLimits, ParsedGithubUrl, AnalyzeGithubOptions } from './github.js';
