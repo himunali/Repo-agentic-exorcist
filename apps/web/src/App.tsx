@@ -125,11 +125,19 @@ const SEV_FILTERS: { value: FilterSev; label: string }[] = [
 
 interface PrModalProps {
   repoPath: string;
+  /** True when the report was loaded from a GitHub URL (patchDiff is a string). */
+  githubLoaded?: boolean;
   onClose: () => void;
 }
 
-function PrModal({ repoPath, onClose }: PrModalProps) {
-  const [ownerRepo, setOwnerRepo] = useState('');
+/** "owner/repo" from a canonical GitHub URL, or '' when it does not match. */
+function ownerRepoFromGithubUrl(url: string): string {
+  const m = /^https:\/\/github\.com\/([^/]+)\/([^/]+)/.exec(url);
+  return m ? `${m[1]}/${m[2]}` : '';
+}
+
+function PrModal({ repoPath, githubLoaded = false, onClose }: PrModalProps) {
+  const [ownerRepo, setOwnerRepo] = useState(githubLoaded ? ownerRepoFromGithubUrl(repoPath) : '');
   const [token,     setToken]     = useState('');
   const [loading,   setLoading]   = useState(false);
   const [result,    setResult]    = useState<{ cls: string; msg: string; url?: string } | null>(null);
@@ -142,7 +150,11 @@ function PrModal({ repoPath, onClose }: PrModalProps) {
       const res = await fetch('/api/pr', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repoPath, ownerRepo: ownerRepo.trim(), token: token.trim() }),
+        body: JSON.stringify(
+          githubLoaded
+            ? { repoUrl: repoPath, ownerRepo: ownerRepo.trim(), token: token.trim() }
+            : { repoPath, ownerRepo: ownerRepo.trim(), token: token.trim() },
+        ),
       });
       const data = await res.json() as { status: string; prUrl?: string; reason?: string };
       if (data.status === 'opened' && data.prUrl) {
@@ -417,7 +429,10 @@ export default function App() {
 
       {/* PR modal */}
       {showPr && report && (
-        <PrModal repoPath={report.repo} onClose={() => setShowPr(false)} />
+        <PrModal
+          repoPath={report.repo}
+          githubLoaded={typeof report.patchDiff === 'string'}
+          onClose={() => setShowPr(false)} />
       )}
     </div>
   );

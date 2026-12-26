@@ -20,6 +20,7 @@ import { describe, it, expect } from 'vitest';
 import {
   GithubRepoError,
   analyzeGithubRepo,
+  analyzeGithubRepoWithPatch,
   parseGithubRepoUrl,
 } from '../src/github.js';
 
@@ -310,6 +311,23 @@ describe('analyzeGithubRepo', () => {
     expect(typeof report.patchDiff).toBe('string');
     expect(report.patchDiff!.length).toBeGreaterThan(0);
     expect(report.patchDiff).toContain('unused');
+  }, 30_000);
+
+  it('analyzeGithubRepoWithPatch returns the full PatchResult matching patchDiff', async () => {
+    const { fetchImpl } = stubFetch({
+      api: () => json({ default_branch: 'main' }),
+      codeload: () => new Response(tinyRepoTarball()),
+    });
+    const { report, patch } = await analyzeGithubRepoWithPatch('https://github.com/acme/tiny', {
+      fetchImpl,
+    });
+    expect(patch.diff).toBe(report.patchDiff);
+    expect(patch.diff.length).toBeGreaterThan(0);
+    expect(patch.fileEdits.has('lib.js')).toBe(true);
+    expect(patch.fileEdits.get('lib.js')).not.toContain('unused');
+    expect(patch.fileDeletions).toEqual([]);
+    const plain = await analyzeGithubRepo('https://github.com/acme/tiny', { fetchImpl });
+    expect({ ...plain, analyzedAt: report.analyzedAt }).toEqual(report);
   }, 30_000);
 
   it('attaches an empty patchDiff when nothing is safe to patch', async () => {
